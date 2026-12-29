@@ -2,8 +2,26 @@
 import { pool } from "../config/db.js";
 import fs from "fs/promises";
 import path from "path";
+import { fileURLToPath } from "url";
 
 /* ---------------- Helpers ---------------- */
+
+const uploadsRoot = fileURLToPath(new URL("../uploads/actualites/", import.meta.url));
+const relToAbs = (raw) => {
+  if (!raw) return null;
+  const pathname = /^https?:\/\//i.test(raw) ? new URL(raw).pathname : raw;
+  const match = pathname.match(/^(?:\/?(?:backend|api)\/)?\/?uploads\/actualites\/([^/\\]+)$/i);
+  if (!match || match[1] === "." || match[1] === "..") return null;
+  return path.join(uploadsRoot, match[1]);
+};
+const unlinkSafe = async (filename) => {
+  if (!filename) return;
+  try {
+    await fs.unlink(filename);
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error("Suppression image actualité :", error);
+  }
+};
 
 const buildImageUrl = (raw, req) => {
   if (!raw) return null;

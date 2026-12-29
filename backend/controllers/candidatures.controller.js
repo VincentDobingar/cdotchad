@@ -8,6 +8,9 @@ import dotenv from "dotenv";
 import { Parser } from "json2csv";
 import { getDocumentEnregistre } from "./candidat.controller.js";
 import { creerNotification, notifierAdmins } from "./notifications.controller.js";
+import { evaluerCandidatureParId } from "./preselection.controller.js";
+import { transfererCandidature } from "../services/recrutbank.js";
+import { preparerTableAttestations, enregistrerAttestationsSupplementaires } from "../services/candidatureAttestations.js";
 
 const STATUTS_VALIDES = ["recue", "en_cours", "entretien", "acceptee", "refusee"];
 const LIBELLES_STATUT = {
@@ -130,23 +133,30 @@ const DOSSIER_PIECES = { cv: "uploads/cv", lettre: "uploads/lettres", diplome: "
 // dans le profil du candidat connecté (copié dans le dossier public des candidatures).
 async function resoudrePieces(fichiersRecus, userId) {
   const pieces = {};
+  const attestations = [];
   const manquantes = [];
   for (const type of Object.keys(DOSSIER_PIECES)) {
-    const envoye = fichiersRecus?.[type]?.[0];
+    const envoyes = type === "diplome"
+      ? [...(fichiersRecus?.diplome || []), ...(fichiersRecus?.["attestation[]"] || [])]
+      : (fichiersRecus?.[type] || []);
+    const envoye = envoyes[0];
     if (envoye) {
       pieces[type] = envoye.path;
+      if (type === "diplome") attestations.push(...envoyes.map((fichier) => fichier.path));
       continue;
     }
     const enregistre = userId ? await getDocumentEnregistre(userId, type) : null;
     if (!enregistre) {
       manquantes.push(type);
+      pieces[type] = "";
       continue;
     }
     const destination = path.join(DOSSIER_PIECES[type], `${Date.now()}-${type}.pdf`);
     await fs.promises.copyFile(enregistre.absolu, destination);
     pieces[type] = destination;
+    if (type === "diplome") attestations.push(destination);
   }
-  return { pieces, manquantes };
+  return { pieces, attestations, manquantes };
 }
 
 // ✅ Ajouter une candidature
@@ -155,19 +165,25 @@ export const postCandidature = async (req, res) => {
     const { nom, email, telephone, lien, commentaire, offre_id } = req.body;
     const userId = req.user?.role === "candidat" ? req.user.id : null;
 
-    const { pieces, manquantes } = await resoudrePieces(req.files, userId);
+    const { pieces, attestations, manquantes } = await resoudrePieces(req.files, userId);
     if (manquantes.length > 0) {
       return res.status(400).json({ error: `Pièce(s) manquante(s) : ${manquantes.join(", ")}.` });
     }
+    await preparerTableAttestations();
     const { cv: cv_path, lettre: lettre_path, diplome: diplome_path } = pieces;
 
     const codeSuivi = await genererCodeSuivi();
 
-    await pool.query(
+    const { rows: inseree } = await pool.query(
       `INSERT INTO candidatures (nom, email, telephone, lien, commentaire, cv_path, lettre_path, diplome_path, offre_id, user_id, code_suivi)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING id`,
       [nom, email, telephone, lien, commentaire, cv_path, lettre_path, diplome_path, offre_id, userId, codeSuivi]
     );
+    const candidatureId = inseree[0]?.id;
+    if (candidatureId && attestations.length > 1) {
+      await enregistrerAttestationsSupplementaires(candidatureId, attestations.slice(1));
+    }
 
     const offreResult = await pool.query("SELECT titre FROM offres WHERE id = $1", [offre_id]);
     const offreTitre = offreResult.rows[0]?.titre || "Offre inconnue";
@@ -186,7 +202,7 @@ export const postCandidature = async (req, res) => {
 
     const base = process.env.PUBLIC_BASE_URL || process.env.BASE_URL || "https://www.cdotchad.com";
     const mailToAdmin = {
-      from: process.env.EMAIL_USER,
+      from: { name: "Site CDO Consulting Tchad", address: process.env.EMAIL_FROM || process.env.EMAIL_USER },
       to: process.env.EMAIL_ADMIN,
       subject: `Nouvelle candidature pour : ${offreTitre}`,
       html: `
@@ -198,32 +214,87 @@ export const postCandidature = async (req, res) => {
         <p><strong>Code de suivi :</strong> ${codeSuivi}</p>
         <p><strong>Commentaire :</strong> ${commentaire || "-"}</p>
         <p><strong>CV :</strong> <a href="${base}/${cv_path}">Voir</a></p>
-        <p><strong>Lettre :</strong> <a href="${base}/${lettre_path}">Voir</a></p>
-        <p><strong>Diplôme :</strong> <a href="${base}/${diplome_path}">Voir</a></p>
+        <p><strong>Lettre :</strong> ${lettre_path ? `<a href="${base}/${lettre_path}">Voir</a>` : "Non fournie"}</p>
+        <p><strong>Diplôme / attestations :</strong> ${diplome_path ? `<a href="${base}/${diplome_path}">Voir</a>` : "Non fournis"}</p>
       `,
     };
 
+    // Expéditeur affiché et adresse de réponse : réglables dans le .env (EMAIL_FROM,
+    // EMAIL_REPLY_TO) ; à défaut, la boîte d'envoi EMAIL_USER.
+    const adresseExpediteur = process.env.EMAIL_FROM || process.env.EMAIL_USER;
+    const expediteurCandidat = { name: "CDO Consulting Tchad", address: adresseExpediteur };
+    const adresseReponse = process.env.EMAIL_REPLY_TO || adresseExpediteur;
+    const echap = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
     const mailToCandidat = {
-      from: process.env.EMAIL_USER,
+      from: expediteurCandidat,
+      replyTo: adresseReponse,
       to: email,
       subject: `Confirmation de votre candidature pour : ${offreTitre}`,
+      text: [
+        `Bonjour ${nom},`,
+        "",
+        `Nous avons bien reçu votre candidature pour le poste de ${offreTitre}.`,
+        "Votre dossier sera analysé par notre équipe dans les plus brefs délais.",
+        "Vous recevrez une notification lorsque l'analyse sera terminée.",
+        "",
+        `Votre code de suivi est : ${codeSuivi}`,
+        `Vous pouvez suivre l'avancement de votre candidature, sans vous connecter, à l'adresse ${base}/suivi (en saisissant ce code).`,
+        "",
+        "Merci de l'intérêt que vous portez à notre organisation.",
+        "",
+        "Bien cordialement,",
+        "L'équipe CDO Consulting Tchad",
+        "www.cdotchad.com",
+      ].join("\n"),
       html: `
-        <p>Bonjour ${nom},</p>
-        <p>Nous avons bien reçu votre candidature pour le poste de <strong>${offreTitre}</strong>.</p>
-        <p>Votre code de suivi est : <strong>${codeSuivi}</strong></p>
+        <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1f2937;max-width:640px">
+        <p>Bonjour ${echap(nom)},</p>
+        <p>Nous avons bien reçu votre candidature pour le poste de <strong>${echap(offreTitre)}</strong>.</p>
+        <p>Votre dossier sera analysé par notre équipe dans les plus brefs délais.</p>
+        <p>Vous recevrez une notification lorsque l'analyse sera terminée.</p>
+        <p>Votre code de suivi est : <strong>${echap(codeSuivi)}</strong></p>
         <p>Vous pouvez suivre l'avancement de votre candidature, sans vous connecter, à l'adresse :
            <a href="${base}/suivi">${base}/suivi</a> (en saisissant ce code).</p>
         <p>Merci de l'intérêt que vous portez à notre organisation.</p>
-        <p>Bien cordialement,<br>L’équipe CDO Tchad</p>
+        <p>Bien cordialement,<br>L’équipe CDO Consulting Tchad<br><a href="https://www.cdotchad.com">www.cdotchad.com</a></p>
+        </div>
       `,
     };
 
+    // Chaque destinataire est traité indépendamment : une panne d'envoi admin ne doit
+    // pas empêcher l'accusé de réception au candidat (et inversement).
     try {
       await transporter.sendMail(mailToAdmin);
-      await transporter.sendMail(mailToCandidat);
     } catch (mailErr) {
-      // On n'échoue pas la candidature pour un problème d'e-mail : on journalise seulement.
-      console.error("⚠️ Envoi e-mail candidature échoué (candidature tout de même enregistrée) :", mailErr?.message || mailErr);
+      console.error("⚠️ Envoi e-mail admin de candidature échoué :", mailErr?.message || mailErr);
+    }
+    try {
+      const accusé = await transporter.sendMail(mailToCandidat);
+      if (accusé.rejected?.length || !accusé.accepted?.length) {
+        console.error(`[Candidature ${candidatureId}] Accusé candidat refusé par SMTP.`, {
+          rejected: accusé.rejected?.length || 0,
+          responseCode: accusé.responseCode || null,
+        });
+      } else {
+        console.info(`[Candidature ${candidatureId}] Accusé accepté par le serveur SMTP.`, {
+          messageId: accusé.messageId,
+        });
+      }
+    } catch (mailErr) {
+      console.error(`[Candidature ${candidatureId}] Échec SMTP de l'accusé candidat :`, {
+        message: mailErr?.message || String(mailErr),
+        code: mailErr?.code || null,
+        command: mailErr?.command || null,
+        responseCode: mailErr?.responseCode || null,
+      });
+    }
+
+    // Présélection : score d'adéquation calculé en tâche de fond (sans effet sur la réponse)
+    // puis transfert vers RecrutBank si l'offre y est rattachée (config/recrutbank.js)
+    if (candidatureId) {
+      evaluerCandidatureParId(candidatureId);
+      transfererCandidature(candidatureId);
     }
     return;
   } catch (err) {
@@ -360,6 +431,8 @@ export const envoyerEmailsCandidature = async (candidat, offreTitre, fichiers) =
     html: `
       <p>Bonjour ${nom},</p>
       <p>Votre candidature pour le poste de <strong>${offreTitre}</strong> a bien été reçue.</p>
+      <p>Votre dossier sera analysé par notre équipe dans les plus brefs délais.</p>
+      <p>Vous recevrez une notification lorsque l'analyse sera terminée.</p>
       <p>Merci pour votre intérêt.</p>
       <p>CDO Tchad</p>
     `,

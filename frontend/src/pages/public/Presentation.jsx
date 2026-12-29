@@ -103,7 +103,7 @@ export default function Presentation() {
               CDO Consulting Tchad est un cabinet d’audit, de conseil et de management qui accompagne les entreprises, les
               institutions publiques et les projets de développement dans leur recherche de performance durable.
             </p>
-            <p className="text-lg text-graphite leading-relaxed mb-3">Nous intervenons sur trois métiers complémentaires :</p>
+            <p className="text-lg text-graphite leading-relaxed mb-3">Nous intervenons sur quatre métiers complémentaires :</p>
             <ul className="space-y-3 mb-5">
               {METIERS.map(({ id, titre, Icon, prestations }) => (
                 <li key={id} className="flex gap-3">

@@ -19,114 +19,67 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Refresh orchestration
-let isRefreshing = false;
-let pendingRequests = [];
-
-function resolvePending(newToken) {
-  pendingRequests.forEach((cb) => cb(newToken));
-  pendingRequests = [];
-}
-
-// Helper that tries auth refresh (calls backend /backend/auth/refresh)
-async function attemptAuthRefresh() {
-  try {
-    // Use axios (not api) to avoid interceptor loops
-    const { data } = await axios.post("/backend/auth/refresh", {}, { withCredentials: true });
-    const newAccess = data?.accessToken;
-    if (!newAccess) throw new Error("No access token returned by refresh");
-    // Decide whether it's admin or user by current storage or payload role
-    // If existing adminToken present, assume admin flow; else user flow
-    const adminExists = !!(localStorage.getItem("adminToken") || sessionStorage.getItem("adminToken"));
-    if (adminExists || data.utilisateur?.role === "admin") {
-      localStorage.setItem("adminToken", newAccess);
-    } else {
-      localStorage.setItem("userToken", newAccess);
-    }
-    api.defaults.headers.common.Authorization = `Bearer ${newAccess}`;
-    return newAccess;
-  } catch (e) {
-    // clear both tokens if refresh fails
-    localStorage.removeItem("adminToken");
-    sessionStorage.removeItem("adminToken");
-    localStorage.removeItem("userToken");
-    sessionStorage.removeItem("userToken");
-    throw e;
+// Une seule promesse de renouvellement est partagée entre les requêtes en attente.
+let refreshPromise = null;
+const getAdminToken = () => localStorage.getItem("adminToken") || sessionStorage.getItem("adminToken");
+const clearTokens = () => {
+  for (const key of ["adminToken", "userToken"]) {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
   }
+  delete api.defaults.headers.common.Authorization;
+};
+const redirectToLogin = (admin) => {
+  const here = window.location.pathname + window.location.search;
+  const login = admin ? "/admin/login" : "/login";
+  if (!window.location.pathname.startsWith(login)) {
+    window.location.assign(`${login}?next=${encodeURIComponent(here)}`);
+  }
+};
+
+async function attemptAuthRefresh() {
+  const { data } = await axios.post("/backend/auth/refresh", {}, { withCredentials: true, timeout: 20000 });
+  const token = data?.accessToken;
+  if (!token) throw new Error("Aucun jeton renvoyé par le renouvellement de session.");
+  const key = getAdminToken() || ["admin", "superadmin"].includes(data.utilisateur?.role) ? "adminToken" : "userToken";
+  const storage = localStorage.getItem(key) ? localStorage : sessionStorage;
+  storage.setItem(key, token);
+  api.defaults.headers.common.Authorization = `Bearer ${token}`;
+  return token;
 }
 
 api.interceptors.response.use(
-  (r) => r,
-  async (err) => {
-    const original = err?.config;
-    const status = err?.response?.status;
-
-    // If no original or already retried, reject
-    if (!original) return Promise.reject(err);
-
-    // Avoid refreshing on auth routes
+  (response) => response,
+  async (error) => {
+    const original = error?.config;
+    const status = error?.response?.status;
+    if (!original) return Promise.reject(error);
     const url = String(original.url || "");
-    const isAuthRoute = /\/auth\/(login|register|refresh|logout)/.test(url) || /\/admin\/(login|refresh|me)/.test(url);
-
-    // If 401 -> token expired / invalid => try refresh once
-    if (status === 401 && !original.__isRetry && !isAuthRoute) {
-      original.__isRetry = true;
-
-      if (!isRefreshing) {
-        isRefreshing = true;
-        try {
-          const newToken = await attemptAuthRefresh();
-          isRefreshing = false;
-          resolvePending(newToken);
-        } catch (e) {
-          isRefreshing = false;
-          resolvePending(null);
-          // redirect to login page (use window.location to escape SPA state)
-          const here = window.location.pathname + window.location.search;
-          window.location.assign(`/login?next=${encodeURIComponent(here)}`);
-          return Promise.reject(err);
-        }
-      }
-
-      // queue the request until refresh finished
-      return new Promise((resolve, reject) => {
-        pendingRequests.push(async (token) => {
-          if (!token) return reject(err);
-          original.headers = { ...(original.headers || {}), Authorization: `Bearer ${token}` };
-          try {
-            const resp = await api(original);
-            resolve(resp);
-          } catch (e) {
-            reject(e);
-          }
-        });
-      });
+    const authRoute = /\/auth\/(login|register|refresh|logout)/.test(url) || /\/admin\/(login|refresh|me)/.test(url);
+    // Un refus de rôle (403) ne rend pas la session invalide.
+    if (status !== 401 || authRoute) return Promise.reject(error);
+    const admin = !!getAdminToken();
+    const token = admin || localStorage.getItem("userToken") || sessionStorage.getItem("userToken");
+    if (!token) return Promise.reject(error);
+    if (original.__isRetry) {
+      clearTokens();
+      redirectToLogin(admin);
+      return Promise.reject(error);
     }
-
-    // For other 401/403 (no refresh), clear tokens and redirect
-    if ((status === 401 || status === 403) && !isAuthRoute) {
-      const hadAdminToken =
-        !!localStorage.getItem("adminToken") || !!sessionStorage.getItem("adminToken");
-
-      localStorage.removeItem("adminToken");
-      sessionStorage.removeItem("adminToken");
-      localStorage.removeItem("userToken");
-      sessionStorage.removeItem("userToken");
-
-      const here = window.location.pathname + window.location.search;
-
-      if (hadAdminToken) {
-        if (!here.startsWith("/admin/login")) {
-          window.location.assign(`/admin/login?next=${encodeURIComponent(here)}`);
-        }
-      } else {
-        if (!here.startsWith("/login")) {
-          window.location.assign(`/login?next=${encodeURIComponent(here)}`);
-        }
-      }
+    original.__isRetry = true;
+    if (!refreshPromise) {
+      refreshPromise = attemptAuthRefresh().finally(() => { refreshPromise = null; });
     }
-
-    return Promise.reject(err);
+    let fresh;
+    try {
+      fresh = await refreshPromise;
+    } catch {
+      clearTokens();
+      redirectToLogin(admin);
+      return Promise.reject(error);
+    }
+    original.headers = { ...(original.headers || {}), Authorization: `Bearer ${fresh}` };
+    return api(original);
   }
 );
 

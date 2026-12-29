@@ -13,6 +13,7 @@ import {
   getAllAdmins,
   deleteAdmin,
   reinitialiserMotDePasseAdmin,
+  changerRoleAdmin,
   getAdminMe,
   forgotPassword,
   resetPassword,
@@ -68,6 +69,8 @@ router.get("/admins", requireRole("admin", "superadmin"), getAllAdmins);
 router.post("/admins", requireRole("superadmin"), ajouterAdministrateur);
 
 router.post("/admins/:id/reset-password", requireRole("superadmin"), reinitialiserMotDePasseAdmin);
+
+router.patch("/admins/:id/role", requireRole("superadmin"), changerRoleAdmin);
 
 // Validation légère de l'ID (numérique)
 router.delete("/admins/:id", requireRole("superadmin"), deleteAdmin);

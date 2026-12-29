@@ -1,7 +1,7 @@
 // src/data/contenuCabinet.js
 // Textes de positionnement du cabinet (audit, conseil, management), partagés par
 // l'accueil, les pages Services, Objectifs et Présentation. Validés le 12/11/2026.
-import { ClipboardCheck, GraduationCap, Landmark, Lightbulb, Network, ShieldCheck, Users } from "lucide-react";
+import { Calculator, ClipboardCheck, GraduationCap, Landmark, Lightbulb, Network, ShieldCheck, Users } from "lucide-react";
 
 export const METIERS = [
   {
@@ -26,6 +26,20 @@ export const METIERS = [
       "Conseil fiscal",
       "Organisation et procédures",
       "Accompagnement comptable, fiscal et social",
+    ],
+  },
+  {
+    id: "etudes-ingenierie-financiere",
+    titre: "Études & Ingénierie financière",
+    Icon: Calculator,
+    accroche: "Des projets étudiés, chiffrés et prêts à être financés.",
+    prestations: [
+      "Études de faisabilité",
+      "Business plans",
+      "Restructuration",
+      "Évaluation",
+      "Études de marché",
+      "Étude d’impact",
     ],
   },
   {

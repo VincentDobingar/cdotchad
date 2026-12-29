@@ -21,7 +21,7 @@ export default function AdminSidebar({ email, onLogout }) {
   // Détermination robuste du rôle
   const adminEmail = (user?.email || "").toLowerCase();
   const role = String(user?.role || "").toLowerCase();
-  const isSuperAdmin = role === "superadmin" || adminEmail === "contact@cdotchad.com";
+  const isSuperAdmin = role === "superadmin";
 
   // Fermer le menu mobile à chaque navigation
   useEffect(() => {

@@ -4,10 +4,15 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const smtpPort = Number(process.env.EMAIL_SMTP_PORT || 465);
+const smtpSecure = process.env.EMAIL_SMTP_SECURE === undefined
+  ? smtpPort === 465
+  : process.env.EMAIL_SMTP_SECURE === "true";
+
 export const transporter = nodemailer.createTransport({
   host: process.env.EMAIL_SMTP_HOST || "mail.cdotchad.com",
-  port: parseInt(process.env.EMAIL_SMTP_PORT || "465"),
-  secure: process.env.EMAIL_SMTP_SECURE === "true", // true for 465, false for 587
+  port: smtpPort,
+  secure: smtpSecure, // true by default for 465, false by default for 587
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS,

@@ -72,6 +72,18 @@ export default function MesCandidatureDetail() {
           </span>
         </div>
 
+        {c.statut === "refusee" && (
+          <div className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-rougeprofond">
+            Après examen de l'ensemble des dossiers, votre candidature n'a pas été retenue pour ce poste. Merci de l'intérêt
+            que vous avez porté à cette offre : nous vous invitons à consulter nos prochaines offres et à y postuler.
+          </div>
+        )}
+        {c.statut === "acceptee" && (
+          <div className="mt-4 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-800">
+            Bonne nouvelle : votre candidature a été retenue. Nous reviendrons vers vous pour la suite du processus.
+          </div>
+        )}
+
         {c.code_suivi && (
           <div className="mt-4 text-sm">
             <span className="text-graphite/70">Code de suivi : </span>

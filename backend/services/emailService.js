@@ -51,7 +51,9 @@ export const envoyerEmailCandidat = async ({ nom, email, offreTitre }) => {
       <div style="font-family: Arial, sans-serif; font-size: 16px;">
         <p>Bonjour <strong>${nom}</strong>,</p>
         <p>Nous avons bien reçu votre candidature pour le poste <strong>${offreTitre}</strong>.</p>
-        <p>Notre équipe va l'examiner avec attention. Merci de l’intérêt que vous portez à notre organisation.</p>
+        <p>Votre dossier sera analysé par notre équipe dans les plus brefs délais.</p>
+        <p>Vous recevrez une notification lorsque l'analyse sera terminée.</p>
+        <p>Merci de l’intérêt que vous portez à notre organisation.</p>
         <br />
         <p><strong>Hello ${nom},</strong></p>
         <p>We have received your application for the position <strong>${offreTitre}</strong>.</p>

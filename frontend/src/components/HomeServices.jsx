@@ -13,7 +13,7 @@ export default function HomeServices() {
           title="Un accompagnement complet, du diagnostic au résultat"
           intro="Des solutions sur mesure pour les entreprises, les institutions et les projets de développement, à chaque étape de leur croissance."
         />
-        <div className="mt-14 grid gap-px bg-sable rounded-2xl overflow-hidden border border-sable md:grid-cols-3">
+        <div className="mt-14 grid gap-px bg-sable rounded-2xl overflow-hidden border border-sable md:grid-cols-2 lg:grid-cols-4">
           {METIERS.map(({ id, titre, Icon, prestations }) => (
             <div key={id} className="group bg-white p-8 transition-colors duration-300 hover:bg-[#fffdf9]">
               <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-rouge/10 text-rouge transition-colors group-hover:bg-rouge group-hover:text-white">

@@ -8,9 +8,6 @@ import { Navigation, Autoplay } from "swiper/modules";
 import "swiper/css";
 import "swiper/css/navigation";
 
-// ✅ fallback packagé (aucune requête réseau externe)
-import fallbackLogo from "@/assets/logo-cdotchad.png";
-
 export default function HomePartenaires() {
   const [selectedPartenaire, setSelectedPartenaire] = useState(null);
 
@@ -49,14 +46,10 @@ export default function HomePartenaires() {
                 >
                   <div className="h-20 flex items-center justify-center mb-5">
                     <img
-                      src={item.image || fallbackLogo}
+                      src={item.image}
                       alt={item.name || "Logo"}
                       className="max-h-20 max-w-[70%] object-contain"
                       loading="lazy"
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = fallbackLogo;
-                      }}
                     />
                   </div>
                   <h3 className="font-display text-lg text-center text-encre">{item.name}</h3>
@@ -74,14 +67,10 @@ export default function HomePartenaires() {
           <ModalContent>
             <div className="p-6 space-y-4 text-center">
               <img
-                src={selectedPartenaire.image || fallbackLogo}
+                src={selectedPartenaire.image}
                 alt={selectedPartenaire.name || "Logo"}
                 className="h-20 mx-auto object-contain"
                 loading="lazy"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = fallbackLogo;
-                }}
               />
               <h3 className="font-display text-xl text-encre">{selectedPartenaire.name}</h3>
               <p className="text-graphite leading-relaxed">{selectedPartenaire.description}</p>

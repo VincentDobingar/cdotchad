@@ -6,11 +6,11 @@ import { Check } from "lucide-react";
 import api from "@/utils/api";
 import { useAuth } from "@/context/AuthContext";
 
-// Pièces demandées : clé = nom du champ envoyé au backend
+// Pièces exigées par le webhook RecrutBank.
 const PIECES = [
   { cle: "cv", label: "CV" },
   { cle: "lettre", label: "Lettre de motivation" },
-  { cle: "diplome", label: "Diplôme" },
+  { cle: "diplome", label: "Diplômes et attestations" },
 ];
 
 export default function PostulerEtape() {
@@ -33,7 +33,7 @@ export default function PostulerEtape() {
   const [files, setFiles] = useState({
     cv: null,
     lettre: null,
-    diplome: null,
+    diplome: [],
   });
 
   const [step, setStep] = useState(1);
@@ -99,12 +99,15 @@ export default function PostulerEtape() {
   };
 
   const handleFile = (e) => {
-    setFiles((prev) => ({ ...prev, [e.target.name]: e.target.files[0] }));
+    const selection = Array.from(e.target.files || []);
+    setFiles((prev) => ({
+      ...prev,
+      [e.target.name]: e.target.name === "diplome" ? selection : selection[0] || null,
+    }));
   };
 
-  // Une pièce est fournie si un fichier est joint ou si un document enregistré existe
-  const pieceFournie = (cle) => Boolean(files[cle] || documentsEnregistres[cle]);
-  const toutesLesPiecesFournies = PIECES.every((p) => pieceFournie(p.cle));
+  const pieceFournie = (cle) => Boolean(cle === "diplome" ? files.diplome.length || documentsEnregistres[cle] : files[cle] || documentsEnregistres[cle]);
+  const toutesLesPiecesFournies = PIECES.every(({ cle }) => pieceFournie(cle));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -112,17 +115,24 @@ export default function PostulerEtape() {
 
     const data = new FormData();
     Object.entries(formData).forEach(([k, v]) => data.append(k, v));
-    // Un fichier vide n'est pas envoyé : le backend utilisera le document enregistré
-    Object.entries(files).forEach(([k, v]) => v && data.append(k, v));
+    // Le CV et la lettre restent des champs simples ; chaque attestation répétée forme un tableau multipart.
+    if (files.cv) data.append("cv", files.cv);
+    if (files.lettre) data.append("lettre", files.lettre);
+    files.diplome.forEach((fichier) => data.append("diplome", fichier));
     data.append("offre_id", id);
 
     try {
-      const reponse = await api.post("/candidatures", data);
+      const reponse = await api.post("/candidatures", data, { timeout: 120000 });
 
       toast.success("Candidature envoyée avec succès !");
       navigate("/candidature/success", { state: { code: reponse?.data?.code_suivi } });
     } catch (err) {
-      toast.error(err.response?.data?.error || "Erreur lors de l'envoi de la candidature.");
+      toast.error(
+        err.response?.data?.error ||
+          err.response?.data?.message ||
+          err.message ||
+          "Erreur lors de l'envoi de la candidature."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -186,7 +196,7 @@ export default function PostulerEtape() {
                 </label>
                 <label className="block">
                   <span className="block mb-1 text-sm font-medium text-encre">Téléphone *</span>
-                  <input type="tel" name="telephone" required value={formData.telephone} onChange={handleInput} className={champ} />
+                  <input type="tel" name="telephone" value={formData.telephone} onChange={handleInput} className={champ} />
                 </label>
               </div>
               <label className="block">
@@ -226,14 +236,14 @@ export default function PostulerEtape() {
                     </div>
                     {enregistre && (
                       <p className="text-sm text-graphite/70">
-                        {enregistre.nom_original}. Laissez vide pour l'utiliser, ou joignez un autre PDF pour cette
-                        candidature seulement.
+                        {enregistre.nom_original}. Laissez vide pour l'utiliser, ou joignez un autre fichier.
                       </p>
                     )}
                     <input
                       type="file"
                       name={cle}
-                      accept=".pdf"
+                      accept=".pdf,.doc,.docx,.txt"
+                      multiple={cle === "diplome"}
                       required={!enregistre}
                       onChange={handleFile}
                       className="block w-full text-sm text-graphite file:mr-4 file:rounded-lg file:border-0 file:bg-sable file:px-4 file:py-2 file:text-sm file:font-medium hover:file:bg-sable"
@@ -277,8 +287,8 @@ export default function PostulerEtape() {
                   <div key={cle} className="grid grid-cols-3 gap-4 p-3">
                     <dt className="text-graphite/70">{label}</dt>
                     <dd className="col-span-2 break-words">
-                      {files[cle]?.name || documentsEnregistres[cle]?.nom_original || "-"}
-                      {!files[cle] && documentsEnregistres[cle] && (
+                      {(cle === "diplome" ? files.diplome.map((fichier) => fichier.name).join(", ") : files[cle]?.name) || documentsEnregistres[cle]?.nom_original || "-"}
+                      {!(cle === "diplome" ? files.diplome.length : files[cle]) && documentsEnregistres[cle] && (
                         <span className="text-graphite/70"> (enregistré)</span>
                       )}
                     </dd>

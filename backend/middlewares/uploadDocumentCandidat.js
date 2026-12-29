@@ -24,7 +24,7 @@ const storage = multer.diskStorage({
 
 export const uploadDocumentCandidat = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => {
     const ok = path.extname(file.originalname).toLowerCase() === ".pdf" && file.mimetype === "application/pdf";
     cb(ok ? null : new Error("Seul le format PDF est accepté."), ok);

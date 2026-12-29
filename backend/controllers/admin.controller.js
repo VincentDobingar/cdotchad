@@ -44,15 +44,10 @@ export async function loginAdmin(req, res) {
       return res.status(400).json({ message: "Email et mot de passe requis" });
     }
 
-    // 1) Fallback ENV AVANT la base (compte de secours)
-    if (ADMIN_ENV_LOGIN_ENABLED && email === ADMIN_EMAIL && pwd === ADMIN_PASSWORD) {
-      const admin = { id: 0, email: ADMIN_EMAIL, role: "admin" };
-      const token = signAdminToken(admin, remember ? REMEMBER_TTL : DEFAULT_TTL);
-      res.set("Authorization", `Bearer ${token}`);
-      return res.json({ token, admin });
-    }
+    // Identifiants du compte de secours défini dans le .env (ADMIN_EMAIL / ADMIN_PASSWORD)
+    const secoursEnv = ADMIN_ENV_LOGIN_ENABLED && email === ADMIN_EMAIL && pwd === ADMIN_PASSWORD;
 
-    // 2) Table users (role admin ou superadmin)
+    // 1) Table users (rôle admin ou superadmin) : c'est elle qui fait foi pour le rôle.
     let rows = [];
     try {
       const result = await pool.query(
@@ -72,12 +67,21 @@ export async function loginAdmin(req, res) {
       });
     }
 
+    // 2) Compte de secours .env, seulement s'il n'existe pas de vrai compte à cette adresse
     if (!rows.length) {
+      if (secoursEnv) {
+        const secours = { id: 0, email: ADMIN_EMAIL, role: "admin" };
+        const token = signAdminToken(secours, remember ? REMEMBER_TTL : DEFAULT_TTL);
+        res.set("Authorization", `Bearer ${token}`);
+        return res.json({ token, admin: secours });
+      }
       return res.status(401).json({ message: "Identifiants invalides" });
     }
 
+    // Un vrai compte existe : son mot de passe, ou celui de secours du .env pour cette
+    // adresse, ouvre la session avec le RÔLE ENREGISTRÉ EN BASE (ex. superadmin).
     const admin = rows[0];
-    const ok = await bcrypt.compare(pwd, admin.password_hash);
+    const ok = secoursEnv || (await bcrypt.compare(pwd, admin.password_hash || ""));
     if (!ok) {
       return res.status(401).json({ message: "Identifiants invalides" });
     }
@@ -344,6 +348,37 @@ export async function reinitialiserMotDePasseAdmin(req, res) {
 }
 
 // DELETE /backend/admin/admins/:id
+// PATCH /backend/admin/admins/:id/role  { role: "admin" | "superadmin" }
+// Réservé aux superadmins. On ne change pas son propre rôle et on garde toujours
+// au moins un superadmin.
+export async function changerRoleAdmin(req, res) {
+  try {
+    const id = Number(req.params.id);
+    const role = String(req.body?.role || "");
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "ID invalide." });
+    if (!["admin", "superadmin"].includes(role)) {
+      return res.status(400).json({ message: "Rôle invalide (admin ou superadmin uniquement)." });
+    }
+    if (req.admin?.id === id) {
+      return res.status(400).json({ message: "Vous ne pouvez pas modifier votre propre rôle." });
+    }
+    const { rows } = await pool.query("SELECT id, role FROM users WHERE id = $1 AND role IN ('admin', 'superadmin')", [id]);
+    if (!rows.length) return res.status(404).json({ message: "Compte administrateur introuvable." });
+    if (rows[0].role === "superadmin" && role === "admin") {
+      const { rows: n } = await pool.query("SELECT count(*)::int AS n FROM users WHERE role = 'superadmin'");
+      if (n[0].n <= 1) return res.status(400).json({ message: "Il doit rester au moins un super-administrateur." });
+    }
+    const { rows: maj } = await pool.query(
+      "UPDATE users SET role = $1 WHERE id = $2 RETURNING id, nom, prenom, email, role, cree_le",
+      [role, id]
+    );
+    return res.json({ message: "Rôle mis à jour. La personne doit se reconnecter pour en bénéficier.", admin: maj[0] });
+  } catch (err) {
+    console.error("❌ changerRoleAdmin:", err);
+    return res.status(500).json({ message: "Erreur serveur." });
+  }
+}
+
 export async function deleteAdmin(req, res) {
   try {
     const id = Number(req.params.id);

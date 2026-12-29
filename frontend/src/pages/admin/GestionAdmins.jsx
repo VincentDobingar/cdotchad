@@ -2,11 +2,11 @@
 // Comptes d'administration (rôles admin et superadmin). Écran réservé aux superadmins :
 // la route est déclarée avec superAdmin: true, et le backend refuse les écritures aux autres.
 // Le backend expose : GET /admin/admins -> { admins }, POST /admin/admins,
-// POST /admin/admins/:id/reset-password, DELETE /admin/admins/:id.
+// POST /admin/admins/:id/reset-password, PATCH /admin/admins/:id/role, DELETE /admin/admins/:id.
 import { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { KeyRound, Trash2, UserPlus } from "lucide-react";
-import { getAdmins, createAdmin, deleteAdmin, resetAdminPassword } from "@/utils/adminApi";
+import { getAdmins, createAdmin, deleteAdmin, resetAdminPassword, changeAdminRole } from "@/utils/adminApi";
 import { useAuth } from "@/context/AuthContext";
 
 const LIBELLES_ROLE = { admin: "Administrateur", superadmin: "Super-administrateur" };
@@ -78,6 +78,18 @@ export default function GestionAdmins() {
       setReinit(null);
     } catch (err) {
       toast.error(messageErreur(err, "Erreur lors de la réinitialisation"));
+    }
+  };
+
+  const handleRole = async (admin, role) => {
+    if (role === admin.role) return;
+    if (!window.confirm(`Attribuer le rôle « ${LIBELLES_ROLE[role]} » à ${admin.email} ?`)) return;
+    try {
+      const data = await changeAdminRole(admin.id, role);
+      toast.success(data?.message || "Rôle mis à jour");
+      setAdmins((liste) => liste.map((a) => (a.id === admin.id ? { ...a, role } : a)));
+    } catch (err) {
+      toast.error(messageErreur(err, "Erreur lors du changement de rôle"));
     }
   };
 
@@ -214,7 +226,21 @@ export default function GestionAdmins() {
                   {estMoi(admin) && <span className="ml-2 text-xs text-gray-500">(vous)</span>}
                 </td>
                 <td className="p-2 border">{admin.email}</td>
-                <td className="p-2 border">{LIBELLES_ROLE[admin.role] || admin.role}</td>
+                <td className="p-2 border">
+                  {estMoi(admin) ? (
+                    LIBELLES_ROLE[admin.role] || admin.role
+                  ) : (
+                    <select
+                      value={admin.role}
+                      onChange={(e) => handleRole(admin, e.target.value)}
+                      aria-label={`Rôle de ${admin.email}`}
+                      className="border p-1 rounded"
+                    >
+                      <option value="admin">{LIBELLES_ROLE.admin}</option>
+                      <option value="superadmin">{LIBELLES_ROLE.superadmin}</option>
+                    </select>
+                  )}
+                </td>
                 <td className="p-2 border text-center">
                   {admin.cree_le ? new Date(admin.cree_le).toLocaleDateString("fr-FR") : "—"}
                 </td>

@@ -1,46 +1,28 @@
-// scripts/create-admin.js
+// Depuis backend/ : définir ADMIN_SEED_EMAIL et ADMIN_SEED_PASSWORD dans .env.
+// Le script ne remplace jamais un compte existant et n'affiche pas le mot de passe.
+import bcrypt from "../lib/bcryptAdapter.js";
+import { pool } from "../config/db.js";
 
-import bcrypt from "bcrypt";
-import dotenv from "dotenv";
-import pkg from "pg";
-import { pool } from "../config/db.js"
-
-// Charger les variables d'environnement (.env)
-dotenv.config();
-
-const { Pool } = pkg;
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
-
-// Informations à personnaliser
-const email = "admin@cdotchad.com";
-const motdepasse = "Dob123"; // Change ce mot de passe
-
-const createAdmin = async () => {
-  try {
-    // Vérifier si un admin existe déjà
-    const existing = await pool.query("SELECT * FROM administrateurs WHERE email = $1", [email]);
-    if (existing.rows.length > 0) {
-      console.log("⚠️ Cet email est déjà utilisé.");
-      return;
-    }
-
-    // Hasher le mot de passe
-    const hashedPassword = await bcrypt.hash(motdepasse, 10);
-
-    // Insérer l'admin
-    await pool.query(
-      "INSERT INTO administrateurs (email, motdepasse) VALUES ($1, $2)",
-      [email, hashedPassword]
-    );
-
-    console.log("✅ Administrateur créé avec succès !");
-  } catch (err) {
-    console.error("❌ Erreur lors de la création :", err);
-  } finally {
-    await pool.end();
+try {
+  const email = String(process.env.ADMIN_SEED_EMAIL || "").trim().toLowerCase();
+  const password = process.env.ADMIN_SEED_PASSWORD || "";
+  if (!email || password.length < 12) {
+    throw new Error("Renseignez ADMIN_SEED_EMAIL et ADMIN_SEED_PASSWORD (12 caractères minimum).");
   }
-};
-
-createAdmin();
+  const existing = await pool.query("SELECT id FROM users WHERE lower(email) = $1", [email]);
+  if (existing.rows.length) {
+    console.log("Cet email est déjà utilisé ; aucun compte modifié.");
+  } else {
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query(
+      "INSERT INTO users (nom, prenom, email, password_hash, role) VALUES ($1, $2, $3, $4, 'admin')",
+      [process.env.ADMIN_SEED_NOM || null, process.env.ADMIN_SEED_PRENOM || null, email, hash]
+    );
+    console.log("Administrateur créé avec succès.");
+  }
+} catch (error) {
+  console.error("Création administrateur :", error.message);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}

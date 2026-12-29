@@ -115,9 +115,9 @@ export default function PublicServices() {
         intro="Des solutions sur mesure pour les entreprises, les institutions et les projets de développement, à chaque étape de leur croissance."
       />
 
-      {/* Les trois métiers du cabinet */}
+      {/* Les quatre métiers du cabinet */}
       <section className="pt-20 md:pt-24">
-        <div className="max-w-6xl mx-auto px-6 grid gap-6 md:grid-cols-3">
+        <div className="max-w-6xl mx-auto px-6 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           {METIERS.map(({ id, titre, Icon, accroche, prestations }, index) => (
             <motion.article
               key={id}

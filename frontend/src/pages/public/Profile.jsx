@@ -163,13 +163,19 @@ function DocumentsEnregistres() {
     data.append("type", type);
     data.append("fichier", fichier);
     try {
-      await api.post("/candidat/documents", data);
+      await api.post("/candidat/documents", data, { timeout: 120000 });
       setFichier(null);
       e.target.reset();
       await charger();
       setMessage({ type: "succes", texte: "Document enregistré. Il remplace l'ancien de même type." });
     } catch (err) {
-      setMessage({ type: "erreur", texte: err.response?.data?.message || "Envoi impossible." });
+      const detail = err.response?.data?.message || err.response?.data?.error;
+      const texte = detail || (err.response
+        ? `Le serveur a répondu avec l’erreur HTTP ${err.response.status}.`
+        : err.code === "ECONNABORTED" || err.code === "ETIMEDOUT"
+          ? "Le serveur n’a pas répondu dans le délai prévu."
+          : "Impossible de joindre le serveur backend. Vérifiez qu’il est démarré.");
+      setMessage({ type: "erreur", texte });
     } finally {
       setEnvoi(false);
     }
@@ -204,7 +210,7 @@ function DocumentsEnregistres() {
       <h3 className="font-display text-xl text-encre mb-1">Mes documents</h3>
       <p className="text-sm text-graphite mb-4">
         Enregistrez vos pièces une fois : elles seront proposées automatiquement à chaque candidature.
-        PDF uniquement, 5 Mo maximum.
+        PDF uniquement, 15 Mo maximum.
       </p>
 
       {chargement ? (

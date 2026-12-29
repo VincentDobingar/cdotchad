@@ -29,7 +29,7 @@ router.post(
     uploadDocumentCandidat(req, res, (err) => {
       if (err) {
         const message =
-          err.code === "LIMIT_FILE_SIZE" ? "Fichier trop volumineux (5 Mo maximum)." : err.message;
+          err.code === "LIMIT_FILE_SIZE" ? "Fichier trop volumineux (15 Mo maximum)." : err.message;
         return res.status(400).json({ message });
       }
       next();

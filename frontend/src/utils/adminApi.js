@@ -46,8 +46,11 @@ export async function fetchActualiteById(id) {
   const { data } = await api.get(`/actualites/${id}`);
   return data;
 }
-export async function saveActualite(payload) {
-  const id = payload?.id ?? payload?._id ?? null;
+export async function saveActualite(idOrPayload, formPayload) {
+  const payload = formPayload ?? idOrPayload;
+  const id = formPayload !== undefined
+    ? idOrPayload
+    : payload?.id ?? payload?._id ?? (payload instanceof FormData ? payload.get("id") : null);
   if (payload instanceof FormData) {
     if (id) {
       const { data } = await api.put(`/actualites/${id}`, payload);
@@ -124,6 +127,11 @@ export async function deleteAdmin(id) {
  *  Attend un endpoint type: POST /backend/admin/admins/:id/reset-password
  *  payload peut contenir { nouveauMotDePasse } ou { password } selon ton backend
  */
+export async function changeAdminRole(id, role) {
+  const { data } = await api.patch(`${ADMINS_BASE}/${id}/role`, { role });
+  return data;
+}
+
 export async function resetAdminPassword(id, payload = {}) {
   const { data } = await api.post(`${ADMINS_BASE}/${id}/reset-password`, payload);
   return data;

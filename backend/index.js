@@ -177,6 +177,9 @@ app.use((req, res, next) => {
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
   console.error("🔥 Erreur API:", err);
+  if (err.code === "LIMIT_FILE_SIZE") {
+    return res.status(400).json({ message: "Pièce jointe trop volumineuse. La taille maximale est de 15 Mo par fichier." });
+  }
   const code = err.status || err.statusCode || 500;
   // En production, ne pas divulguer le détail interne des erreurs 500 au client.
   const detailVisible = process.env.NODE_ENV !== "production" || code < 500;
