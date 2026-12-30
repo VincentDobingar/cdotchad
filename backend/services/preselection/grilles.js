@@ -194,48 +194,137 @@ const FAMILLES_TRADE = {
   "Domiciliation et apurement": /\b(domiciliations?|apurements?|reglementation des changes|titres? d'importation)\b/,
   "Règles ICC (UCP 600, URDG, Incoterms)": /\b(ucp ?600|ruu ?600|rucc|urdg ?758|urdg|rug ?758|urc ?522|rue ?522|isp ?98|incoterms?|chambre de commerce internationale|\bicc\b)\b/,
 };
+// ------------------------------------------------------------------------------------
+// Grille Chargé de Trade Finance — grille officielle du client (Annexe C, CDO Consulting
+// Tchad pour Ecobank Tchad) : 7 critères sur 14, seuils 11 / 7.
+// Principe : on note ce que le candidat a PRATIQUÉ dans ses postes (et non les mots cités),
+// on écarte les phrases négatives (« aucune expérience en crédit documentaire »), la lettre
+// ne sert qu'au critère qualité, et les stages ne comptent pas comme expérience.
+// ------------------------------------------------------------------------------------
+const NEGATION = /\b(aucune?|pas (de|d'|encore|eu|du)|sans|jamais|manque|lacunes?|a acquerir|souhaite (apprendre|decouvrir|me former|acquerir|approfondir)|desireux|n'ai|ne (maitrise|connais|possede))\b/;
+// Lignes et phrases sans négation : « je n'ai pas encore traité de crédit documentaire » ne compte pas
+function sansNegations(tn) {
+  return String(tn || "")
+    .split(/\n|(?<=[.;!?])\s+/)
+    .filter((l) => !NEGATION.test(l))
+    .join("\n");
+}
+const INSTRUMENTS_TF = {
+  "Crédits documentaires": /\b(credits? documentaires?|credoc|lettres? de credit|\blc\b|letters? of credit|mt ?7\d\d)\b/,
+  "Remises documentaires": /\b(remises? documentaires?|remdoc|encaissements? documentaires?|documentary collections?)\b/,
+  "Garanties bancaires": /\b(garanties? (bancaires?|internationales?|a premiere demande)|cautions? (bancaires?|de soumission|de bonne execution|d'avance|de restitution)|stand[- ]?by|sblc|bid bonds?|performance bonds?|mt ?760|bank guarantees?)\b/,
+};
+const REGLES_TF = {
+  "UCP 600": /\b(ucp ?600|ruu ?600|rucc ?600|rucc)\b/,
+  "URDG 758": /\b(urdg ?758|urdg|rug ?758)\b/,
+  "ISP 98": /\bisp ?98\b/,
+  "Incoterms": /\bincoterms?\b/,
+  "URC 522": /\b(urc ?522|rue ?522)\b/,
+};
+const RE_LCB = /\b(lcb[- /]?ft|lbc[- /]?ft|kyc|blanchiment|aml|conformite|compliance|due diligence|sanctions et embargos|cft)\b/;
+const RE_CHANGES = /\b(risques? de change|positions? (de|en) devises|reglementation des changes|changes? (beac|cemac)|apurements?|domiciliations?|dfx ?\d*|allocations? (de devises|hebdomadaires?)|titres? d'importation|retrocessions?|operations? de change|foreign exchange|\bfx\b|clearance|controle des changes)\b/;
+const RE_SWIFT_TRADE = /\b(mt ?7(\d\d|xx)|mt ?760|mt ?4(\d\d|xx)|mtn98|mt ?n98|mt ?799)\b/;
+const RE_SWIFT_OUTILS = /\b(swift|mt ?103|mt ?202|transferts? internationaux|wire transfers?|virements? internationaux|e-?transfer|etransfer|amplitude|flex ?cube|t24|temenos|sygma|ibps|omni|core banking|delta bank)\b/;
+const RE_CLIENT_ENTREPRISE = /\b(clientele (des )?entreprises?|entreprises? clientes?|corporate|grandes? entreprises?|pme|importateurs?|exportateurs?|operateurs? economiques|societes? (commerciales|clientes|du secteur)|clients? (corporate|entreprises?|professionnels)|entreprises? du secteur|dossiers? des entreprises)\b/;
+const RE_ACCOMPAGNEMENT = /\b(conseil(ler|s)?|accompagn\w*|relation client\w*|portefeuille|charge(e)? de clientele|conseiller(e)? clientele|gestionnaire de comptes?|constitution (des |de )?dossiers?|montage (des |de )?dossiers?|assist(er|ance) (les|des) clients?)\b/;
+// « Notions de… », « initiation à… » : une connaissance déclarée superficielle vaut moins qu'une maîtrise
+const RE_NOTIONS = /\b(notions?|initiation|sensibilisation|connaissances? (de base|theoriques?|generales?)|familiarise)\b/;
+const lignesSansNotions = (t) => t.split("\n").filter((l) => !RE_NOTIONS.test(l)).join("\n");
+// Pratique générale des opérations internationales (sans instrument nommé)
+const RE_OPERATIONS_TRADE = /\b(trade finance|trade (foreign )?operations?|operations? internationales?|commerce international|operations? documentaires?|import[- ]?export)\b/;
+const RE_METIER_HORS_BANQUE = /\b(informaticien\w*|informatique|systemes? et reseaux|administrateur (systemes?|reseaux)|developpeur|developer|support it|helpdesk|technicien (informatique|reseau)|\bit\b)\b/;
+
+function postesFinanciers(p) {
+  return p.postes.filter((x) => !x.stage && (x.secteur === "banque" || x.secteur === "microfinance") && !RE_METIER_HORS_BANQUE.test(x.texte.split("\n").slice(0, 4).join(" ")));
+}
+function trouves(familles, t) {
+  return Object.entries(familles).filter(([, re]) => re.test(t)).map(([n]) => n);
+}
+
 export const GRILLE_TRADE_FINANCE = {
-  id: "trade-finance-dbsa",
-  version: "2026-12-v1",
-  libelle: "Grille Chargé de Trade Finance — proposée par DBS Africa (modèle Annexe C, à valider par le client)",
+  id: "trade-finance-client",
+  version: "2027-01-v1",
+  libelle: "Grille Chargé de Trade Finance — grille du client (Annexe C, CDO Consulting Tchad / Ecobank Tchad)",
   max: 14,
   seuils: SEUILS_14,
   evaluer({ parcours: p, tnCv, tnTout, lettre, offre }) {
     const lignes = {};
     const bloquants = [];
-    const aTrade = anneesPostes(p.postes, (x) => x.secteur === "banque" && RE_TRADE.test(x.texte));
-    const stageTrade = p.postes.some((x) => x.stage && RE_TRADE.test(x.texte));
-    let pts = aTrade >= 4 ? 3 : aTrade >= 2 ? 2 : aTrade > 0 || stageTrade ? 1 : 0;
-    lignes.trade = { label: "Expérience trade finance en banque", max: 3, points: pts, detecte: aTrade > 0 ? `${fr(aTrade)} an(s)` : stageTrade ? "stage uniquement" : "non détectée" };
+    const cv = sansNegations(tnCv);
+    const roles = postesFinanciers(p);
+    const textePostes = sansNegations(roles.map((x) => x.texte).join("\n"));
+    const texteStages = sansNegations(p.postes.filter((x) => x.stage).map((x) => x.texte).join("\n"));
+    const anneesFin = anneesPostes(roles);
+
+    // 1. Instruments (0-3) : pratiqués dans un poste financier, sinon seulement cités
+    const pratique = trouves(INSTRUMENTS_TF, textePostes);
+    const cites = trouves(INSTRUMENTS_TF, cv);
+    const enStage = trouves(INSTRUMENTS_TF, texteStages);
+    const operationsTrade = RE_OPERATIONS_TRADE.test(textePostes);
+    const niveauPratique = pratique.length + (operationsTrade && pratique.length < 2 ? 1 : 0);
+    let pts = niveauPratique >= 2 ? 3 : niveauPratique === 1 ? 2 : cites.length || enStage.length ? 1 : 0;
+    // Sans au moins un an en poste dans le secteur financier, la connaissance déclarée vaut au plus 1
+    const junior = anneesFin < 1;
+    if (junior) pts = Math.min(pts, 1);
+    lignes.instruments = {
+      label: "Maîtrise des instruments (crédits documentaires, remises, garanties)", max: 3, points: pts,
+      detecte: pratique.length ? `pratiqués en poste : ${pratique.join(", ").toLowerCase()}${operationsTrade ? " (opérations internationales)" : ""}` : operationsTrade ? "opérations internationales / trade finance en poste, instruments non détaillés" : cites.length ? `cités sans pratique repérée en poste : ${cites.join(", ").toLowerCase()}` : enStage.length ? "vus en stage uniquement" : "non repérés",
+    };
+
+    // 2. Règles et usances internationales (0-2)
+    const regles = trouves(REGLES_TF, cv);
+    const reglesMaitrisees = trouves(REGLES_TF, lignesSansNotions(cv));
+    lignes.regles = { label: "Règles et usances internationales (UCP 600, URDG 758, ISP 98, Incoterms)", max: 2, points: reglesMaitrisees.length >= 2 && !junior ? 2 : regles.length ? 1 : 0, trouves: regles, detecte: regles.length && reglesMaitrisees.length < 2 && reglesMaitrisees.length < regles.length ? "citées comme notions" : undefined };
+
+    // 3. Conformité (0-2) : LCB-FT / KYC + réglementation des changes (pas le seul nom de la BEAC)
+    const lcb = RE_LCB.test(cv);
+    const changes = RE_CHANGES.test(cv);
+    lignes.conformite = { label: "Conformité : changes CEMAC/BEAC et LCB-FT / KYC", max: 2, points: junior ? Math.min(1, (lcb ? 1 : 0) + (changes ? 1 : 0)) : (lcb ? 1 : 0) + (changes ? 1 : 0), trouves: [lcb && "LCB-FT / KYC", changes && "Réglementation des changes"].filter(Boolean) };
+
+    // 4. SWIFT et applications de trade (0-2) : messages de trade = 2, virements / outils seuls = 1
+    const swiftTrade = RE_SWIFT_TRADE.test(lignesSansNotions(cv));
+    const swiftPoste = RE_SWIFT_OUTILS.test(textePostes) || RE_SWIFT_TRADE.test(textePostes);
+    const swiftOutils = RE_SWIFT_OUTILS.test(cv) || RE_SWIFT_TRADE.test(cv);
+    lignes.swift = { label: "Outils SWIFT (MT 700, MT 760, MT 103) et applications bancaires", max: 2, points: (swiftTrade || swiftPoste) && !junior ? 2 : swiftOutils ? 1 : 0, detecte: swiftTrade ? "messages de trade (MT 7xx)" : swiftPoste ? "SWIFT / applications bancaires utilisés en poste" : swiftOutils ? "SWIFT / applications bancaires cités" : "non repéré" };
+
+    // 5. Relation clientèle entreprises (0-2)
+    const entreprisesPoste = RE_CLIENT_ENTREPRISE.test(textePostes);
+    const accompPoste = RE_ACCOMPAGNEMENT.test(textePostes);
+    const tousPostes = sansNegations(p.postes.filter((x) => !x.stage).map((x) => x.texte).join("\n"));
+    pts = entreprisesPoste && accompPoste ? 2 : entreprisesPoste || RE_CLIENT_ENTREPRISE.test(cv) || RE_ACCOMPAGNEMENT.test(tousPostes) ? 1 : 0;
+    lignes.clientele = { label: "Relation clientèle entreprises", max: 2, points: pts, detecte: pts === 2 ? "accompagnement d'entreprises en poste" : pts ? "contact avec la clientèle entreprises" : "non repérée" };
+
+    // 6. Cohérence et progression du parcours (0-2) : années en poste financier, stages exclus
+    const stagesFinance = p.postes.some((x) => x.stage && (x.secteur === "banque" || x.secteur === "microfinance"));
+    // 2 points : au moins 3 ans en poste ET un parcours tourné vers les opérations internationales
+    const parcoursTrade = niveauPratique > 0 || swiftTrade;
+    pts = anneesFin >= 3 && parcoursTrade ? 2 : anneesFin >= 1.5 ? 1 : p.anneesTotal >= 1 || stagesFinance ? 1 : 0;
+    if (pts < 2 && anneesFin >= 1.5 && p.anneesManagement > 0 && parcoursTrade) pts += 1;
+    lignes.parcours = { label: "Cohérence et progression du parcours", max: 2, points: pts, detecte: anneesFin > 0 ? `${fr(anneesFin)} an(s) en poste dans le secteur financier (hors stages)` : "aucun poste financier hors stage" };
+
+    // 7. Qualité du CV et de la lettre (0-1)
+    pts = p.realisationsChiffrees >= 1 ? 1 : 0;
+    lignes.qualite = { label: "Qualité du CV (résultats chiffrés) et de la lettre", max: 1, points: pts, detecte: pts ? `${p.realisationsChiffrees} résultat(s) chiffré(s)` : "missions décrites sans résultats chiffrés" };
+
     const noms = p.etablissements.slice(0, 3).map(nomAffiche);
     this._resume = [
-      `${fr(p.anneesTotal)} an(s) d'expérience dont ${fr(p.anneesBanque)} en banque${noms.length ? ` (${noms.join(", ")})` : ""}` +
-        (aTrade > 0 ? `, ${fr(aTrade)} en trade finance` : stageTrade ? ", trade finance en stage" : ", trade finance non repéré dans les postes"),
+      `${fr(p.anneesTotal)} an(s) d'expérience dont ${fr(anneesFin)} en poste dans le secteur financier${noms.length ? ` (${noms.join(", ")})` : ""}`,
     ];
-    if (aTrade < 2) bloquants.push(aTrade > 0 ? `${fr(aTrade)} an(s) de trade finance en banque pour 2 exigés.` : stageTrade ? "Trade finance pratiqué en stage uniquement (2 ans exigés)." : "Aucune expérience trade finance en banque repérée (2 ans exigés).");
+    if (pratique.length) this._resume.push(`pratique : ${pratique.join(", ").toLowerCase()}`);
+    else if (cites.length) this._resume.push(`instruments cités sans pratique repérée`);
+    if (regles.length) this._resume.push(regles.join(", "));
+    if (swiftTrade) this._resume.push("SWIFT MT 7xx");
 
-    const stageBanque = p.postes.some((x) => x.stage && x.secteur === "banque");
-    pts = p.anneesBanque >= 5 ? 3 : p.anneesBanque >= 2 ? 2 : p.anneesBanque > 0 || stageBanque || p.anneesMicrofinance > 0 ? 1 : 0;
-    lignes.banque = { label: "Expérience bancaire", max: 3, points: pts, detecte: p.anneesBanque > 0 ? `${fr(p.anneesBanque)} an(s) en banque` : p.anneesMicrofinance > 0 ? `${fr(p.anneesMicrofinance)} an(s) en microfinance` : stageBanque ? "stage en banque uniquement" : "non détectée" };
-
-    const familles = Object.entries(FAMILLES_TRADE).filter(([, re]) => re.test(tnCv)).map(([n]) => n);
-    pts = familles.length >= 4 ? 2 : familles.length >= 2 ? 1 : 0;
-    lignes.produits = { label: "Produits et règles du trade finance", max: 2, points: pts, trouves: familles, manquants: Object.keys(FAMILLES_TRADE).filter((f) => !familles.includes(f)) };
-    if (familles.length) this._resume.push(familles.join(", ").toLowerCase());
-
-    const lcb = /\b(lcb[- /]?ft|lbc[- /]?ft|kyc|blanchiment|conformite|compliance|aml|due diligence|sanctions et embargos)\b/.test(tnCv);
-    const changes = /\b(reglementation des changes|beac|cemac|cobac|domiciliations?)\b/.test(tnCv);
-    if (lcb || changes) this._resume.push([lcb && "LCB-FT / KYC", changes && "changes CEMAC / BEAC"].filter(Boolean).join(" et "));
-    lignes.conformite = { label: "Conformité et réglementation", max: 2, points: (lcb ? 1 : 0) + (changes ? 1 : 0), trouves: [lcb && "LCB-FT / KYC", changes && "Changes CEMAC / BEAC"].filter(Boolean), manquants: [!lcb && "LCB-FT / KYC", !changes && "Changes CEMAC / BEAC"].filter(Boolean) };
-
-    lignes.progression = critereProgression(p, 3, p.anneesBanque);
-    lignes.qualite = critereQualite(p);
-    lignes.lettre = critereLettre(lettre);
-
-    if (p.anneesBanque === 0 && p.anneesMicrofinance === 0) bloquants.push(stageBanque ? "Expérience bancaire limitée à des stages." : "Aucune expérience en banque repérée dans les postes.");
+    // Critères éliminatoires du client : signalés, jamais appliqués automatiquement
+    if (anneesFin < 2) bloquants.push(anneesFin > 0 ? `${fr(anneesFin)} an(s) d'expérience en poste dans le secteur financier pour 2 exigés (stages exclus).` : "Aucune expérience en poste dans le secteur bancaire ou financier (stages exclus).");
+    if (!cites.length) bloquants.push("Aucune connaissance des instruments documentaires repérée.");
+    if (!lcb && !changes) bloquants.push("Aucune exposition à la réglementation des changes ni à la LCB-FT repérée.");
+    if (!swiftTrade && !swiftOutils) bloquants.push("Aucune familiarité avec SWIFT ou les applications bancaires repérée.");
     const dip = controleDiplome(offre, tnTout);
     if (dip) bloquants.push(dip);
-    return { lignes, bloquants, aVerifier: alertesParcours(p, lettre) };
+    const aVerifier = alertesParcours(p, lettre);
+    if (p.postes.some((x) => !x.stage && x.secteur === "banque" && RE_METIER_HORS_BANQUE.test(x.texte.split("\n").slice(0, 4).join(" ")))) aVerifier.push("Poste en banque sur un métier non bancaire (informatique) : non compté comme expérience du métier.");
+    return { lignes, bloquants, aVerifier };
   },
 };
 

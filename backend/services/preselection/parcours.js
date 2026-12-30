@@ -80,6 +80,8 @@ const RE_NAISSANCE = /\b(nee?s? le|naissance|ne\(e\) le|date of birth|birth)\b/;
 
 const MOTS_FORMATION = /\b(licence|master|masters|bac|baccalaureat|bts|dut|deug|doctorat|universite|university|ecole|institut|lycee|college|diplome|mba|primaire|secondaire|bepc|cep|cursus|etudiant|formation|certificat|certification|seminaire|atelier|cours en ligne|mooc)\b/;
 const MOTS_POSTE = /\b(stage|stagiaire|charge|chargee|assistant|assistante|responsable|chef|agent|employe|employee|conseiller|conseillere|caissier|caissiere|comptable|gestionnaire|directeur|directrice|consultant|consultante|analyste|ingenieur|technicien|enseignant|secretaire|commercial|commerciale|auditeur|controleur|manager|coordinateur|coordinatrice|superviseur|operateur|officer|intern|volontaire|benevole|banque|bank|societe|entreprise|ong|ministere|cabinet|sarl|s\.a|sa\b|recrute|poste)\b/;
+const MOTS_POSTE_METIER = /\b(stage|stagiaire|charge|chargee|assistant|assistante|responsable|chef|agent|employe|employee|conseiller|conseillere|caissier|caissiere|comptable|gestionnaire|directeur|directrice|consultant|consultante|analyste|ingenieur|technicien|enseignant|secretaire|commercial|commerciale|auditeur|controleur|manager|coordinateur|coordinatrice|superviseur|operateur|officer|intern|volontaire|benevole|recrute|poste)\b/;
+const MOTS_SERVICE = /\b(service|departement|department|direction|operations|team member|desk|agence|succursale)\b/;
 const TITRES_EXPERIENCE = /^(experiences?( professionnelles?)?|parcours professionnel|historique professionnel|emplois? occupes?|work experience|professional experience|employment( history)?|experience|carriere)\b/;
 const TITRES_FORMATION = /^(formations?|education|etudes|diplomes?( obtenus)?|cursus|parcours academique|formation academique)\b/;
 const TITRES_AUTRES = /^(competences|skills|langues|languages|centres? d'interets?|loisirs|references|informations? personnelles|profil|objectif|projets?|publications|distinctions)\b/;
@@ -150,6 +152,8 @@ export function decouperPostes(texteCv, aujourdHui = new Date()) {
     // Chiffres coupés par certains PDF : « 12 - 09 - 20 24 », « 0 6 - 04 - 2026 »
     .replace(/(\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*)(19|20) (\d{2})\b/g, "$1$2$3")
     .replace(/\b(\d) (\d)(\s*[-/.]\s*\d{1,2}\s*[-/.]\s*(?:19|20)\d{2})/g, "$1$2$3")
+    // Année sur deux chiffres : « 01/11/21 », « 16/12/20 » (jour/mois/année) → 2021, 2020
+    .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{2})\b(?!\s*[/.]\d)/g, (m, j, mo, a) => (Number(mo) >= 1 && Number(mo) <= 12 ? `${j}/${mo}/${Number(a) <= 40 ? "20" : "19"}${a}` : m))
     // Plage de jours dans un même mois : « 18 – 25 juillet 2025 »
     .replace(new RegExp(`\\b(\\d{1,2})\\s*-\\s*(\\d{1,2})\\s+(${MOIS_RE})\\.?\\s+((?:19|20)\\d{2})`, "g"), "$1 $3 $4 - $2 $3 $4")
     .split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -177,7 +181,7 @@ export function decouperPostes(texteCv, aujourdHui = new Date()) {
     const n = lignes[i + 1];
     const seuleDate = (x) => x && jetonsDate(x).length === 1 && x.replace(RE_DATE, "").replace(/[\s\-_–:|│/]+/g, "").length <= 3;
     if (seuleDate(l) && n && (seuleDate(n) || RE_EN_COURS.test(n)) && !periodesDeLaLigne(l, maintenant).length) {
-      fusion.push(`${l} - ${n}`);
+      fusion.push(/^\s*[-–_]/.test(n) || /[-–_]\s*$/.test(l) ? `${l} ${n}` : `${l} - ${n}`);
       i += 1;
     } else fusion.push(l);
   }
@@ -206,8 +210,12 @@ export function decouperPostes(texteCv, aujourdHui = new Date()) {
     // Contexte de la période : sa ligne (dates ôtées), la précédente et la suivante
     const contexte = [lignes[r.index - 1] || "", lignes[r.index].replace(RE_DATE, " "), lignes[r.index + 1] || ""].join(" ");
     const ligneSeule = lignes[r.index].replace(RE_DATE, " ");
-    const estPoste = MOTS_POSTE.test(ligneSeule) || (MOTS_POSTE.test(contexte) && !MOTS_FORMATION.test(ligneSeule));
-    const estFormation = MOTS_FORMATION.test(ligneSeule) && !MOTS_POSTE.test(ligneSeule);
+    // Un employeur connu (banque, microfinance) ou un service nommé autour des dates signe un poste,
+    // même quand la mise en page à deux colonnes a mis la période sous un autre titre
+    const employeurConnu = !MOTS_FORMATION.test(contexte) && (contient(BANQUES, contexte) || contient(MICROFINANCE, contexte) || MOTS_SERVICE.test(contexte));
+    const estPoste = MOTS_POSTE.test(ligneSeule) || ((MOTS_POSTE.test(contexte) || employeurConnu) && !MOTS_FORMATION.test(ligneSeule));
+    // « Master Banque », « Licence en techniques bancaires » : un diplôme, même s'il cite la banque
+    const estFormation = MOTS_FORMATION.test(ligneSeule) && !MOTS_POSTE_METIER.test(ligneSeule);
     if (estFormation || (!estPoste && r.rubrique === "formation")) return;
     if (!estPoste && r.rubrique !== "exp") return;
     // En-tête au-dessus des dates (intitulé, employeur) : jusqu'à 2 lignes courtes, hors
@@ -291,6 +299,13 @@ export function anneesPostes(postes, filtre = () => true) {
 
 export function analyserParcours(texteCv, aujourdHui = new Date()) {
   const { postes, rubriqueTrouvee } = decouperPostes(texteCv, aujourdHui);
+  // Poste sans employeur nommé, inclus dans la période d'un poste en banque ou en microfinance
+  // (« UBA Tchad — depuis 2019 » puis « Team Member, Trade Operations — 2022-2024 ») : même employeur
+  for (const x of postes) {
+    if (x.secteur !== "autre" || x.nomEtablissement) continue;
+    const parent = postes.find((y) => y !== x && y.secteur !== "autre" && y.debut <= x.debut && y.fin >= x.fin);
+    if (parent) { x.secteur = parent.secteur; x.nomEtablissement = parent.nomEtablissement; x.herite = true; }
+  }
   const pro = postes.filter((p) => !p.stage);
   const banque = pro.filter((p) => p.secteur === "banque");
   const micro = pro.filter((p) => p.secteur === "microfinance");
