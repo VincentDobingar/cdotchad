@@ -57,12 +57,27 @@ function decompte(lignes) {
   return d;
 }
 
+// « stephane mbaiasro » / « HONORÉ DONONYANAN » → « Stephane Mbaiasro » / « Honoré Dononyanan » :
+// seuls les mots tout en minuscules ou tout en majuscules sont remis en forme.
+export function nomPourMessage(nom) {
+  return String(nom || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .split(" ")
+    .map((mot) =>
+      mot === mot.toLowerCase() || mot === mot.toUpperCase()
+        ? mot.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, sep, l) => sep + l.toUpperCase())
+        : mot
+    )
+    .join(" ");
+}
+
 function messagePour(cand, offre, decision = cand.decision_client) {
   const construire = decision === "retenu" ? construireRetenu : construireNonRetenu;
   return construire({
     poste: offre.titre,
     employeur: offre.employeur,
-    nomCandidat: cand.nom,
+    nomCandidat: nomPourMessage(cand.nom),
     lienEspace: cand.user_id ? `${baseUrl()}/mes-candidatures` : null,
   });
 }
@@ -128,7 +143,7 @@ export async function apercuDecisions(req, res) {
     if (!offre) return res.status(404).json({ error: "Offre introuvable" });
     const lignes = await lignesOffre(offre.id);
     const d = decompte(lignes);
-    const fictif = { nom: "[Nom du candidat]", user_id: 1 };
+    const fictif = { nom: "Prénom Nom", user_id: 1 };
     const exemple = (decision) => {
       const cand = lignes.find((l) => l.decision_client === decision) || fictif;
       return { destinataire: cand.email || null, ...messagePour(cand, offre, decision) };
@@ -248,7 +263,7 @@ export async function envoyerTestDecisions(req, res) {
   try {
     const offre = await chargerOffre(req.params.offreId);
     if (!offre) return res.status(404).json({ error: "Offre introuvable" });
-    const fictif = { nom: "Prénom NOM (exemple)", user_id: 1 };
+    const fictif = { nom: "Prénom Nom (exemple)", user_id: 1 };
     const envoyes = [];
     for (const decision of ["retenu", "non_retenu"]) {
       const { sujet, texte, html } = messagePour(fictif, offre, decision);
